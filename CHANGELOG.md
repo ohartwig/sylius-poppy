@@ -2,6 +2,14 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [1.0.19](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v1.0.18...v1.0.19) (2026-12-04)
+
+### :repeat: Chores
+
+* **deps:** update dependency phpstan/extension-installer to ^1.4.4 ([1b317a1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/1b317a1e33b0564fc1f7105be25b20d738d90e82))
+* **deps:** allow PHPUnit 13 beside 11.5 ([e17f4a5](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/e17f4a57ce1922f21ec56ac48e6fd4f0c165f47b))
+* **deps:** update lefthook hook images ([0f1c492](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/0f1c49228d922e5bbd333f0302df4ec92c3f27cc))
+
 ## [1.0.18](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v1.0.17...v1.0.18) (2026-11-27)
 
 ### :bug: Fixes
