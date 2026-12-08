@@ -1,10 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kai Ole Hartwig <mail@ole-hartwig.eu>
 # SPDX-License-Identifier: MIT
 koh_poppy:
-    scope:
-        poppy_read: 'See your orders, addresses and account details'
-        poppy_write: 'Order on your behalf and change account details'
     consent:
+        only_if_you_asked: 'Only continue if you just asked %agent% to connect to your account.'
         title: 'Connect a personal agent'
         intro: 'A personal agent wants to act for you at %company%. You are signed in as %email%.'
         published_on: 'published on %host%'

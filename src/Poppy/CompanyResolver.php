@@ -10,6 +10,7 @@ namespace Koh\SyliusPoppy\Poppy;
 use Koh\Poppy\Client\ClientPolicy;
 use Koh\Poppy\Discovery\Api;
 use Koh\Poppy\Discovery\PoppyDocument;
+use Koh\Poppy\Discovery\Scope;
 use Koh\Poppy\Dpop\NonceSource;
 use Koh\Poppy\Http\JsonFetcher;
 use Koh\Poppy\Http\Url;
@@ -17,19 +18,26 @@ use Koh\Poppy\PoppyServer;
 use Koh\Poppy\Replay\ReplayGuard;
 use Koh\Poppy\Server\Endpoints;
 use Koh\Poppy\Server\RateLimiter;
+use Koh\Poppy\Server\Scopes;
 use Koh\Poppy\Server\ServerConfiguration;
 use Koh\Poppy\Server\Storage\PoppyStorage;
+use Koh\Poppy\Tasks\Alternative;
+use Koh\Poppy\Tasks\TaskCoverage;
 use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 
 /**
- * Builds the Company for the current request's channel.
+ * Builds the Company for the current request's channel (Poppy 1.0).
  *
  * The configuration follows from what is installed and enabled, never the
  * other way round: no server, no `auth`; no Shop API wiring, no `apis`; no
- * sign-in scopes, no sign-in. A host that does not resolve to an HTTPS URL —
+ * sign-in, `auth.disabled`. With browser join and sign-in on, the shop
+ * supports `poppy:browser-sign-in` (section 6): the website applies the
+ * Shop API's read and write scopes to a joined browser, so the scope adds
+ * nothing beyond them — unless `web.unscoped` says the website gives the
+ * account's full access, and the scope is described that way. A host that does not resolve to an HTTPS URL —
  * a bare IP, a preview hostname without TLS — gets the website-only document,
  * because an issuer has to be an HTTPS URL and would be wrong on any other
  * host.
@@ -68,7 +76,7 @@ final class CompanyResolver
 
         $issuer = $this->settings->issuer ?? $context->baseUrl.self::ISSUER_PATH;
         if (!$this->settings->server || '' === $domain || !Url::isHttps($issuer)) {
-            return new Company($context, new PoppyDocument($name, $domain), null, $domain, null, null, null);
+            return new Company($context, new PoppyDocument($name, $domain), null, $domain, null, null, null, null, null);
         }
 
         $apis = [];
@@ -79,20 +87,33 @@ final class CompanyResolver
         $domains = null !== $this->settings->issuer && [] !== $this->settings->domains ? $this->settings->domains : [$domain];
         if (!\in_array($domain, array_map('strtolower', $domains), true)) {
             // A channel the fixed issuer does not list cannot name it: the
-            // issuer's poppy_domains would contradict the document.
-            return new Company($context, new PoppyDocument($name, $domain), null, $domain, null, null, null);
+            // issuer's protected_resources would contradict the document.
+            return new Company($context, new PoppyDocument($name, $domain), null, $domain, null, null, null, null, null);
+        }
+
+        $signIn = $this->settings->directSignIn || $this->settings->deviceSignIn;
+        // web.disabled needs an API to point agents to instead (section 6); without one it is ignored.
+        $webDisabled = $this->settings->webDisabled && $this->settings->shopApi;
+        $browserJoin = $this->settings->browserSession && !$webDisabled;
+        $scopes = $this->settings->scopes;
+        if ($browserJoin && $signIn && !\in_array(Scopes::BROWSER_SIGN_IN, array_map(static fn (Scope $scope): string => $scope->name, $scopes), true)) {
+            $scopes[] = $this->settings->webUnscoped
+                ? new Scope(Scopes::BROWSER_SIGN_IN, 'Browse the shop website signed in, and see and do anything your account can do there.', Scope::CHANGES_IRREVERSIBLE, true)
+                : new Scope(Scopes::BROWSER_SIGN_IN, 'Use the shop website signed in, with the other access you approve. Adds nothing beyond them.');
         }
 
         $configuration = new ServerConfiguration(
             $issuer,
             $domains,
             Endpoints::below($issuer),
-            directScopes: $this->settings->directScopes,
+            $scopes,
+            directSignIn: $this->settings->directSignIn,
+            deviceSignIn: $this->settings->deviceSignIn,
             deviceScopes: $this->settings->deviceScopes,
             apis: $apis,
-            sessionTokenTtl: $this->settings->sessionTokenTtl,
+            accessTokenTtl: $this->settings->accessTokenTtl,
             sessionLifetime: $this->settings->sessionLifetime,
-            accountTokenTtl: $this->settings->accountTokenTtl > 0 ? $this->settings->accountTokenTtl : null,
+            refreshTokenTtl: $this->settings->refreshTokenTtl > 0 ? $this->settings->refreshTokenTtl : null,
         );
 
         $server = $this->servers[$issuer] ??= new PoppyServer(
@@ -108,17 +129,32 @@ final class CompanyResolver
             $this->settings->dpopNonces ? $this->nonces : null,
         );
 
-        $browserSession = $this->settings->browserSession ? $context->url(self::ISSUER_PATH.'/browser-session') : null;
+        $browserSession = $browserJoin ? $context->url(self::ISSUER_PATH.'/browser-session') : null;
         $feedback = $this->settings->feedback ? $context->url(self::ISSUER_PATH.'/feedback') : null;
+        $excluded = array_map(static fn (?string $instead): ?Alternative => null !== $instead ? new Alternative($instead) : null, $this->settings->excludedTasks);
+        $coverage = null !== $feedback || [] !== $excluded ? new TaskCoverage($excluded, $feedback, $apis) : null;
+        $tasks = null !== $coverage ? $context->url(self::ISSUER_PATH.'/tasks') : null;
 
         return new Company(
             $context,
-            new PoppyDocument($name, $domain, $configuration, $apis, browserSessionEndpoint: $browserSession, feedbackEndpoint: $feedback),
+            new PoppyDocument(
+                $name,
+                $domain,
+                $configuration,
+                $apis,
+                web: !$webDisabled,
+                browserSessionEndpoint: $browserSession,
+                tasksEndpoint: $tasks,
+                webDisabled: $webDisabled,
+                webUnscoped: $this->settings->webUnscoped && null !== $browserSession,
+            ),
             $server,
             $domain,
             $browserSession,
             $feedback,
             $this->settings->shopApi ? $this->settings->shopApiPrefix : null,
+            $tasks,
+            $coverage,
         );
     }
 }

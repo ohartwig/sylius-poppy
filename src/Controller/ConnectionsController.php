@@ -15,7 +15,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * The account page where a customer sees the Personal Agents connected to
- * their account and disconnects one (Poppy 0.2, 4.9): every Account Token the
+ * their account and disconnects one (Poppy 1.0, 5.5): every refresh token the
  * agent holds is revoked and its Sessions continue signed out.
  */
 final readonly class ConnectionsController

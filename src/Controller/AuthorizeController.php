@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Direct Sign-In (Poppy 0.2, 4.5): the customer signs in on the shop's own
+ * Direct Sign-In (Poppy 1.0, 4.2): the customer signs in on the shop's own
  * login page and decides on a consent page what the Personal Agent may do.
  *
  * The validated request is kept in the server-side session, keyed by a random
@@ -97,6 +97,7 @@ final readonly class AuthorizeController
         return $this->pages->render('@KohSyliusPoppy/shop/consent.html.twig', [
             'agent' => $authorization->client,
             'scopes' => $authorization->scopes,
+            'descriptions' => $company->descriptions($authorization->scopes),
             'company' => $company->document->toArray()['organization'],
             'customer' => $customer,
             'action' => $this->pages->url('koh_poppy_authorize_consent', ['request' => $id]),

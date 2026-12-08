@@ -8,11 +8,11 @@ declare(strict_types=1);
 namespace Koh\SyliusPoppy\Security;
 
 use Koh\Poppy\Exception\PoppyError;
-use Koh\Poppy\Resource\Challenge;
 use Koh\Poppy\Resource\SessionContext;
-use Koh\Poppy\Server\Scopes;
+use Koh\Poppy\Session\SessionJwtVerifier;
 use Koh\SyliusPoppy\Http\PsrBridge;
 use Koh\SyliusPoppy\Poppy\CompanyResolver;
+use Koh\SyliusPoppy\Poppy\Settings;
 use Sylius\Component\Core\Model\ShopUserInterface;
 use Sylius\Component\User\Repository\UserRepositoryInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -26,17 +26,21 @@ use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
 
 /**
- * DPoP Session Tokens on the Sylius Shop API (Poppy 0.2, section 6).
+ * Poppy requests on the Sylius Shop API (Poppy 1.0, section 7).
  *
- * A signed-in token authenticates as the customer, within its scopes:
- * `poppy:read` to read, `poppy:write` to change. A signed-out token is valid
- * but authenticates nobody — the request goes on as a guest, which is what the
- * Shop API offers guests (catalogue, guest cart, checkout), and the Session is
- * left on the request for whatever wants to know which agent asked. An invalid
- * token or proof is refused with the challenge the specification prescribes.
+ * Every Poppy request carries the Session header; a signed-in one also an
+ * access token. The Session header is verified on every such request, so the
+ * Session is known even to a guest. A signed-in request authenticates as the
+ * customer within its scopes: the configured read scope to read, the write
+ * scope to change anything. A signed-out request authenticates nobody — it
+ * goes on as a guest, which is what the Shop API offers guests (catalogue,
+ * guest cart, checkout), and the Session is left on the request for whatever
+ * wants to know which agent asked. Anything that fails verification is
+ * refused as section 7 prescribes: token errors in `WWW-Authenticate`,
+ * `invalid_session`, `session_ended` and `version_unsupported` as JSON.
  *
- * Bearer tokens are not looked at here: the Shop API is not an MCP server, so
- * Poppy never issues one for it, and `Bearer` stays the JWT login's.
+ * Requests without the Session header are not looked at, so the Shop API's
+ * own JWT login keeps working.
  *
  * Register it on the api_shop firewall, see the README.
  */
@@ -49,19 +53,20 @@ final class ShopApiAuthenticator extends AbstractAuthenticator
         private readonly CompanyResolver $companies,
         private readonly PsrBridge $bridge,
         private readonly UserRepositoryInterface $users,
+        private readonly Settings $settings,
     ) {
     }
 
     public function supports(Request $request): bool
     {
-        return str_starts_with((string) $request->headers->get('Authorization'), 'DPoP ');
+        return $request->headers->has(SessionJwtVerifier::HEADER);
     }
 
     public function authenticate(Request $request): Passport
     {
         $company = $this->companies->resolve();
         if (null === $company->server || null === $company->shopApiPrefix || !str_starts_with($request->getPathInfo(), $company->shopApiPrefix)) {
-            throw new PoppyAuthenticationException(PoppyError::invalidToken('Session Tokens are not accepted here.'));
+            throw new PoppyAuthenticationException(PoppyError::invalidSession('Poppy requests are not accepted here.'));
         }
 
         try {
@@ -96,12 +101,12 @@ final class ShopApiAuthenticator extends AbstractAuthenticator
         }
 
         $error = $exception instanceof PoppyAuthenticationException ? $exception->error : PoppyError::invalidToken();
-        $algorithms = $this->companies->resolve()->server?->dpopAlgorithms() ?? ['ES256'];
+        $server = $this->companies->resolve()->server;
+        if (null === $server) {
+            return new JsonResponse($error->body(), $error->status, ['Cache-Control' => 'no-store'] + $error->headers);
+        }
 
-        return new JsonResponse($error->body(), $error->status, [
-            'WWW-Authenticate' => Challenge::header($error, $algorithms),
-            'Cache-Control' => 'no-store',
-        ] + $error->headers);
+        return $this->bridge->response($server->resourceErrors()->response($error));
     }
 
     /**
@@ -116,8 +121,6 @@ final class ShopApiAuthenticator extends AbstractAuthenticator
             return null;
         }
 
-        return $request->isMethodSafe()
-            ? $session->requireScopes(Scopes::READ)
-            : $session->requireScopes(Scopes::WRITE);
+        return $session->requireScopes($request->isMethodSafe() ? $this->settings->readScope : $this->settings->writeScope);
     }
 }

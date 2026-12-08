@@ -14,8 +14,8 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * A shop login that exists only because a Personal Agent's browser carries a
  * signed-in Session's cookie. It is checked again on every request and
  * dropped the moment the Session signs out, ends, or the cookie is gone — the
- * website follows the Session, never the other way round (Poppy 0.2,
- * section 5).
+ * website follows the Session, never the other way round (Poppy 1.0,
+ * section 6).
  */
 final class PoppyBrowserToken extends AbstractToken
 {

@@ -12,6 +12,7 @@ and scopes[] when overriding.
 {% block poppy_content %}
     <h1 class="h3 mb-4">{{ 'koh_poppy.consent.title'|trans }}</h1>
     {% include '@KohSyliusPoppy/shop/_agent.html.twig' %}
+    <p class="fw-semibold">{{ 'koh_poppy.consent.only_if_you_asked'|trans({'%agent%': agent.displayName}) }}</p>
     <p>{{ 'koh_poppy.consent.intro'|trans({'%company%': company.name, '%email%': customer.email}) }}</p>
     <p class="small text-muted">{{ 'koh_poppy.device.check_code'|trans({'%code%': code|upper}) }}</p>
     <form method="post" action="{{ action }}">

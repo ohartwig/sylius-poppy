@@ -8,9 +8,9 @@ declare(strict_types=1);
 namespace Koh\SyliusPoppy\Security;
 
 use Koh\Poppy\Server\BrowserCookie;
-use Koh\Poppy\Server\Scopes;
 use Koh\SyliusPoppy\Controller\BrowserSessionController;
 use Koh\SyliusPoppy\Poppy\CompanyResolver;
+use Koh\SyliusPoppy\Poppy\Settings;
 use Sylius\Component\Core\Model\ShopUserInterface;
 use Sylius\Component\User\Repository\UserRepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -25,18 +25,21 @@ use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
 
 /**
- * The shop firewall's view of a Personal Agent's browser (Poppy 0.2,
- * section 5).
+ * The shop firewall's view of a Personal Agent's browser (Poppy 1.0,
+ * section 6).
  *
- * While the browser carries the Session's cookie, the shop handles it as that
- * Session: signed in as the account the Session is signed in to, signed out
- * otherwise — whatever other login the browser holds. So this authenticator
- * runs whenever the cookie is present, and also when a token it created is
- * present without the cookie, to remove it. A failure here never shows an
- * error; it leaves the browser signed out, which is what the Session is.
+ * After a signed-in join, the shop handles the browser as the account the
+ * join authorized, with its scopes, whatever other login the browser holds,
+ * until the sign-in ends: then the browser is signed out, and an earlier
+ * login does not come back. A signed-out join leaves the browser's own login
+ * alone. So this authenticator runs when the cookie names a signed-in join
+ * that is not yet the current token, and when a token it created is current
+ * but no longer backed by a signed-in join, to remove it. A failure never
+ * shows an error.
  *
- * Scopes apply to the website as to the APIs: a Session signed in with
- * `poppy:read` only gets 403 on every request that changes something.
+ * Unless `web.unscoped` is set, the website applies the Shop API's scopes:
+ * reading needs the read scope, changing anything the write scope
+ * (BrowserScopeListener).
  *
  * Register it on the shop firewall, see the README.
  */
@@ -53,31 +56,27 @@ final class BrowserSessionAuthenticator extends AbstractAuthenticator
 
     public function supports(Request $request): bool
     {
-        if (!$request->cookies->has(BrowserSessionController::COOKIE)) {
-            return $this->tokens->getToken() instanceof PoppyBrowserToken;
-        }
-
-        // Already signed in as exactly what the Session is: nothing to do.
         $current = $this->tokens->getToken();
-        if ($current instanceof PoppyBrowserToken) {
-            $state = $this->state($request);
-
-            return null === $state || $state[0] !== $current->getSessionId() || $state[1] !== $current->getUserIdentifier() || $state[2] !== $current->getScopes();
+        $state = $request->cookies->has(BrowserSessionController::COOKIE) ? $this->state($request) : null;
+        if (null === $state) {
+            // No signed-in join: remove our own token if one is left, never another login.
+            return $current instanceof PoppyBrowserToken;
         }
 
-        return true;
+        return !$current instanceof PoppyBrowserToken
+            || $state[0] !== $current->getSessionId() || $state[1] !== $current->getUserIdentifier() || $state[2] !== $current->getScopes();
     }
 
     public function authenticate(Request $request): Passport
     {
-        $state = $this->state($request);
+        $state = $request->cookies->has(BrowserSessionController::COOKIE) ? $this->state($request) : null;
         if (null === $state) {
-            throw new CustomUserMessageAuthenticationException('No signed-in Poppy Session.');
+            throw new CustomUserMessageAuthenticationException('No signed-in browser join.');
         }
-        [$sessionId, $identifier, $scopes, $user] = $state;
+        [$joinId, $identifier, $scopes, $user] = $state;
 
         $passport = new SelfValidatingPassport(new UserBadge($identifier, static fn (): ShopUserInterface => $user));
-        $passport->setAttribute('poppy_session', $sessionId);
+        $passport->setAttribute('poppy_session', $joinId);
         $passport->setAttribute('poppy_scopes', $scopes);
 
         return $passport;
@@ -86,14 +85,14 @@ final class BrowserSessionAuthenticator extends AbstractAuthenticator
     public function createToken(Passport $passport, string $firewallName): TokenInterface
     {
         $user = $passport->getUser();
-        $sessionId = $passport->getAttribute('poppy_session');
+        $joinId = $passport->getAttribute('poppy_session');
         $scopes = $passport->getAttribute('poppy_scopes');
 
         return new PoppyBrowserToken(
             $user,
             $firewallName,
             array_values($user->getRoles()),
-            \is_string($sessionId) ? $sessionId : '',
+            \is_string($joinId) ? $joinId : '',
             \is_array($scopes) ? array_values(array_filter($scopes, 'is_string')) : [],
         );
     }
@@ -105,9 +104,9 @@ final class BrowserSessionAuthenticator extends AbstractAuthenticator
 
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): ?Response
     {
-        // Signed out, ended, forged or no cookie at all: the browser is a
-        // signed-out visitor, including when it held another login before.
-        if ($request->cookies->has(BrowserSessionController::COOKIE) || $this->tokens->getToken() instanceof PoppyBrowserToken) {
+        // The join's sign-in ended: the browser is signed out, and the login
+        // it had before the join does not come back (section 6).
+        if ($this->tokens->getToken() instanceof PoppyBrowserToken) {
             $this->tokens->setToken(null);
         }
 
@@ -115,25 +114,24 @@ final class BrowserSessionAuthenticator extends AbstractAuthenticator
     }
 
     /**
-     * The Session behind the cookie, if it is signed in to an account that is
-     * an enabled shop user.
+     * The join behind the cookie, if it is signed in to an account that is an
+     * enabled shop user.
      *
      * @return array{string, string, list<string>, ShopUserInterface}|null
      */
     private function state(Request $request): ?array
     {
         $value = $request->cookies->get(BrowserSessionController::COOKIE);
-        $sessionId = \is_string($value) ? $this->cookie->sessionId($value) : null;
-        $company = null !== $sessionId ? $this->companies->resolve() : null;
+        $joinId = \is_string($value) ? $this->cookie->sessionId($value) : null;
+        $company = null !== $joinId ? $this->companies->resolve() : null;
         $server = $company?->server;
-        if (null === $sessionId || null === $server || null === $company->browserSessionEndpoint) {
+        if (null === $joinId || null === $server || null === $company->browserSessionEndpoint) {
             return null;
         }
 
-        $sessions = $server->browserSessions($company->browserSessionEndpoint, $company->domain);
-        $session = $sessions->current($sessionId);
-        $accountId = null !== $session ? $sessions->account($session) : null;
-        if (null === $session || null === $accountId || !ctype_digit($accountId)) {
+        $joined = $server->browserSessions($company->browserSessionEndpoint)->current($joinId);
+        $accountId = $joined?->accountId;
+        if (null === $joined || null === $accountId || !ctype_digit($accountId)) {
             return null;
         }
 
@@ -142,12 +140,16 @@ final class BrowserSessionAuthenticator extends AbstractAuthenticator
             return null;
         }
 
-        return [$session->id, $user->getUserIdentifier(), $session->scopes, $user];
+        return [$joined->joinId, $user->getUserIdentifier(), $joined->scopes, $user];
     }
 
-    /** Whether the request may change something under these scopes. */
-    public static function allows(Request $request, PoppyBrowserToken $token): bool
+    /** Whether the request may go on under the join's scopes. */
+    public static function allows(Request $request, PoppyBrowserToken $token, Settings $settings): bool
     {
-        return $request->isMethodSafe() || \in_array(Scopes::WRITE, $token->getScopes(), true);
+        if ($settings->webUnscoped) {
+            return true;
+        }
+
+        return \in_array($request->isMethodSafe() ? $settings->readScope : $settings->writeScope, $token->getScopes(), true);
     }
 }

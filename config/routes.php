@@ -17,8 +17,9 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 /**
  * Three groups, and the firewall each needs is the reason for the split:
  *
- * - the documents and the machine endpoints (well-known, /poppy/token, …)
- *   keep no session — a firewall without security, see the README;
+ * - the documents and the machine endpoints (well-known, /poppy/token,
+ *   /poppy/tasks, /poppy/browser-session, …) keep no session — a firewall
+ *   without security, see the README;
  * - the pages a customer sees (/poppy/authorize, /poppy/device,
  *   /poppy/account/agents) run in the shop firewall, where the customer signs
  *   in;
@@ -30,6 +31,10 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 return static function (RoutingConfigurator $routes): void {
     $routes->add('koh_poppy_discovery', '/.well-known/poppy.json')
         ->controller([DiscoveryController::class, 'poppy'])
+        ->methods(['GET', 'HEAD']);
+
+    $routes->add('koh_poppy_resource_metadata', '/.well-known/oauth-protected-resource')
+        ->controller([DiscoveryController::class, 'resource'])
         ->methods(['GET', 'HEAD']);
 
     $routes->add('koh_poppy_metadata', '/.well-known/oauth-authorization-server/{issuerPath}')
@@ -49,13 +54,21 @@ return static function (RoutingConfigurator $routes): void {
         ->controller([EndpointController::class, 'deviceAuthorization'])
         ->methods(['POST']);
 
+    $routes->add('koh_poppy_tasks', '/poppy/tasks')
+        ->controller([EndpointController::class, 'tasks'])
+        ->methods(['GET', 'HEAD']);
+
+    $routes->add('koh_poppy_browser_session_authorize', '/poppy/browser-session/authorize')
+        ->controller([EndpointController::class, 'authorizeBrowser'])
+        ->methods(['POST']);
+
     $routes->add('koh_poppy_feedback', '/poppy/feedback')
         ->controller([EndpointController::class, 'feedback'])
         ->methods(['POST']);
 
     $routes->add('koh_poppy_browser_session', '/poppy/browser-session')
         ->controller(BrowserSessionController::class)
-        ->methods(['POST']);
+        ->methods(['GET', 'POST']);
 
     $routes->add('koh_poppy_authorize', '/poppy/authorize')
         ->controller([AuthorizeController::class, 'start'])

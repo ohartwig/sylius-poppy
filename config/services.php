@@ -156,7 +156,7 @@ return static function (ContainerConfigurator $container): void {
         ->public()->tag('controller.service_arguments');
 
     $services->set(BrowserSessionController::class)
-        ->args([service(CompanyResolver::class), service(BrowserCookie::class), service(ShopPages::class)])
+        ->args([service(CompanyResolver::class), service(BrowserCookie::class), service(ShopPages::class), service(PsrBridge::class)])
         ->public()->tag('controller.service_arguments');
 
     $services->set(FeedbackController::class)
@@ -168,11 +168,11 @@ return static function (ContainerConfigurator $container): void {
         ->args([service(CompanyResolver::class), service(BrowserCookie::class), service('sylius.repository.shop_user'), service('security.token_storage')]);
 
     $services->set(ShopApiAuthenticator::class)
-        ->args([service(CompanyResolver::class), service(PsrBridge::class), service('sylius.repository.shop_user')]);
+        ->args([service(CompanyResolver::class), service(PsrBridge::class), service('sylius.repository.shop_user'), service(Settings::class)]);
 
     // After the firewall (priority 8), so it sees the token for this request.
     $services->set(BrowserScopeListener::class)
-        ->args([service('security.token_storage')])
+        ->args([service('security.token_storage'), service(Settings::class)])
         ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => 7]);
 
     // --- Shop and admin integration ---------------------------------------------

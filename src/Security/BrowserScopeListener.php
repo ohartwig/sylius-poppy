@@ -7,21 +7,23 @@ declare(strict_types=1);
 
 namespace Koh\SyliusPoppy\Security;
 
+use Koh\SyliusPoppy\Poppy\Settings;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
- * Applies a browser Session's scopes to the website: signed in with
- * `poppy:read` alone, the agent's browser may look but not change anything
- * (Poppy 0.2, section 5: "The website applies the Session's scopes").
+ * Applies a joined browser's scopes to the website (Poppy 1.0, section 6):
+ * reading needs the read scope, changing anything the write scope, as on the
+ * Shop API. The refusal names the missing scope, so the Personal Agent can
+ * request it. Off with `web.unscoped`.
  *
  * Runs after the firewall, so the token it reads is the one the
  * authenticator has just confirmed for this request.
  */
 final readonly class BrowserScopeListener
 {
-    public function __construct(private TokenStorageInterface $tokens)
+    public function __construct(private TokenStorageInterface $tokens, private Settings $settings)
     {
     }
 
@@ -32,8 +34,10 @@ final readonly class BrowserScopeListener
         }
 
         $token = $this->tokens->getToken();
-        if ($token instanceof PoppyBrowserToken && !BrowserSessionAuthenticator::allows($event->getRequest(), $token)) {
-            $event->setResponse(new Response('This Personal Agent may view the account but not change it.', Response::HTTP_FORBIDDEN, ['Content-Type' => 'text/plain; charset=utf-8']));
+        $request = $event->getRequest();
+        if ($token instanceof PoppyBrowserToken && !BrowserSessionAuthenticator::allows($request, $token, $this->settings)) {
+            $missing = $request->isMethodSafe() ? $this->settings->readScope : $this->settings->writeScope;
+            $event->setResponse(new Response('This Personal Agent was not given this access. Missing scope: '.$missing, Response::HTTP_FORBIDDEN, ['Content-Type' => 'text/plain; charset=utf-8']));
         }
     }
 }

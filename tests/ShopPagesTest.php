@@ -60,7 +60,7 @@ final class ShopPagesTest extends TestCase
             'response_type' => 'code',
             'client_id' => $this->agent->clientId,
             'redirect_uri' => $this->agent->redirectUri,
-            'scope' => 'poppy:read poppy:write',
+            'scope' => 'account:read account:write',
             'state' => 'st',
             'code_challenge' => Base64Url::encode(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
@@ -84,15 +84,16 @@ final class ShopPagesTest extends TestCase
         self::assertSame(200, $page->getStatusCode());
         self::assertSame('DENY', $page->headers->get('X-Frame-Options'));
         self::assertSame('@KohSyliusPoppy/shop/consent.html.twig', $this->rendered[0][0]);
-        self::assertSame(['poppy:read', 'poppy:write'], $this->rendered[0][1]['scopes']);
+        self::assertSame(['account:read', 'account:write'], $this->rendered[0][1]['scopes']);
+        self::assertStringStartsWith('See your orders', (string) ($this->rendered[0][1]['descriptions']['account:read'] ?? ''), 'the consent page shows the shop\'s own scope descriptions');
         self::assertSame('agent.example', $this->rendered[0][1]['redirect_host']);
 
         // Without a valid CSRF token nothing happens.
-        $forged = $this->request('POST', '/poppy/authorize/consent', $session, query: ['request' => $id], post: ['approve' => '1', 'scopes' => ['poppy:read'], '_csrf_token' => 'wrong']);
+        $forged = $this->request('POST', '/poppy/authorize/consent', $session, query: ['request' => $id], post: ['approve' => '1', 'scopes' => ['account:read'], '_csrf_token' => 'wrong']);
         self::assertSame(400, $controller->consent($forged)->getStatusCode());
 
         // The customer approves one of the two scopes.
-        $approve = $this->request('POST', '/poppy/authorize/consent', $session, query: ['request' => $id], post: ['approve' => '1', 'scopes' => ['poppy:read'], '_csrf_token' => 'valid']);
+        $approve = $this->request('POST', '/poppy/authorize/consent', $session, query: ['request' => $id], post: ['approve' => '1', 'scopes' => ['account:read'], '_csrf_token' => 'valid']);
         $back = $controller->consent($approve);
         self::assertInstanceOf(RedirectResponse::class, $back);
         self::assertStringStartsWith($this->agent->redirectUri.'?code=', $back->getTargetUrl());
@@ -121,7 +122,7 @@ final class ShopPagesTest extends TestCase
         $now = $this->kit->clock->now();
         $start = $server->deviceAuthorizationEndpoint()->handle((new \Nyholm\Psr7\ServerRequest('POST', ShopKit::ISSUER.'/device_authorization'))
             ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
-            ->withBody((new \Nyholm\Psr7\Factory\Psr17Factory())->createStream(http_build_query(['scope' => 'poppy:read'] + $this->agent->clientAuthentication(ShopKit::ISSUER, $now), '', '&', \PHP_QUERY_RFC3986))));
+            ->withBody((new \Nyholm\Psr7\Factory\Psr17Factory())->createStream(http_build_query(['scope' => 'account:read'] + $this->agent->clientAuthentication(ShopKit::ISSUER, $now), '', '&', \PHP_QUERY_RFC3986))));
         $device = json_decode((string) $start->getBody(), true, 4, \JSON_THROW_ON_ERROR);
         self::assertIsArray($device);
         $userCode = \is_string($device['user_code'] ?? null) ? $device['user_code'] : '';
@@ -136,7 +137,7 @@ final class ShopPagesTest extends TestCase
         self::assertSame(200, $controller($this->request('GET', '/poppy/device', $session, query: ['user_code' => strtolower($userCode)]))->getStatusCode());
         self::assertSame('@KohSyliusPoppy/shop/device_consent.html.twig', end($this->rendered)[0] ?? null, 'opening the link only shows the request');
 
-        $decided = $controller($this->request('POST', '/poppy/device', $session, post: ['user_code' => $userCode, 'decision' => 'approve', 'scopes' => ['poppy:read'], '_csrf_token' => 'valid']));
+        $decided = $controller($this->request('POST', '/poppy/device', $session, post: ['user_code' => $userCode, 'decision' => 'approve', 'scopes' => ['account:read'], '_csrf_token' => 'valid']));
         self::assertSame(200, $decided->getStatusCode());
         self::assertSame('approved', end($this->rendered)[1]['outcome'] ?? null);
 
@@ -149,11 +150,8 @@ final class ShopPagesTest extends TestCase
     {
         $server = $this->kit->companies->resolve()->server;
         self::assertNotNull($server);
-        $sessionModel = new \Koh\Poppy\Server\Model\Session('ses_1', $this->agent->clientId, 'usr_1', $this->kit->clock->now(), $this->kit->clock->now()->modify('+1 day'));
-        $this->kit->storage->saveSession($sessionModel);
-        $token = new \Koh\Poppy\Server\Model\AccountToken('act_1', hash('sha256', 'pat_x'), $this->agent->clientId, 'usr_1', '42', ['poppy:read'], $this->kit->clock->now());
-        $this->kit->storage->saveAccountToken($token);
-        $this->kit->storage->saveSession($sessionModel->signIn($token, ['poppy:read']));
+        $token = new \Koh\Poppy\Server\Model\RefreshToken('rt_1', hash('sha256', 'prt_x'), $this->agent->clientId, '42', ['account:read'], $this->kit->clock->now());
+        $this->kit->storage->saveRefreshToken($token);
 
         $this->customer = $this->customer();
         $controller = new ConnectionsController($this->kit->companies, $this->pages());
@@ -167,8 +165,7 @@ final class ShopPagesTest extends TestCase
 
         $done = $controller($this->request('POST', '/poppy/account/agents', $session, post: ['client_id' => $this->agent->clientId, '_csrf_token' => 'valid']));
         self::assertInstanceOf(RedirectResponse::class, $done);
-        self::assertNotNull($this->kit->storage->findAccountToken('act_1')?->revokedAt);
-        self::assertFalse($this->kit->storage->findSession('ses_1')?->isSignedIn() ?? true, 'its Sessions are signed out');
+        self::assertNotNull($this->kit->storage->findRefreshToken('rt_1')?->revokedAt, 'its refresh tokens are revoked, so its Sessions continue signed out');
     }
 
     private function pages(): ShopPages

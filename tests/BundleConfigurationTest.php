@@ -29,14 +29,21 @@ final class BundleConfigurationTest extends TestCase
         self::assertTrue($settings->enabled);
         self::assertTrue($settings->server);
         self::assertNull($settings->issuer);
-        self::assertSame(['poppy:read', 'poppy:write'], $settings->directScopes);
-        self::assertSame(['poppy:read'], $settings->deviceScopes);
+        self::assertSame(['account:read', 'account:write'], array_map(static fn ($scope): string => $scope->name, $settings->scopes));
+        self::assertTrue($settings->directSignIn);
+        self::assertTrue($settings->deviceSignIn);
+        self::assertSame(['account:read'], $settings->deviceScopes);
+        self::assertSame('account:read', $settings->readScope);
+        self::assertSame('account:write', $settings->writeScope);
+        self::assertFalse($settings->webDisabled);
+        self::assertFalse($settings->webUnscoped);
         self::assertTrue($settings->browserSession);
         self::assertTrue($settings->feedback);
         self::assertFalse($settings->shopApi, 'the Shop API needs a firewall change, so it is opt-in');
         self::assertSame('/api/v2/shop', $settings->shopApiPrefix);
-        self::assertSame(3600, $settings->sessionTokenTtl);
-        self::assertSame(7776000, $settings->accountTokenTtl);
+        self::assertSame(3600, $settings->accessTokenTtl);
+        self::assertSame(86400, $settings->sessionLifetime);
+        self::assertSame(7776000, $settings->refreshTokenTtl);
         self::assertSame('koh_poppy_', $container->getParameter('koh_poppy.table_prefix'));
         self::assertSame(['limit' => 10, 'interval' => '10 minutes'], $container->getParameter('koh_poppy.rate_limits')['device_page'] ?? null);
     }
@@ -46,10 +53,16 @@ final class BundleConfigurationTest extends TestCase
         $config = $this->load(['koh_poppy' => [
             'issuer' => 'https://shop.example/poppy',
             'domains' => ['shop.example', 'shop.example.at'],
-            'sign_in' => ['direct' => ['poppy:read'], 'device' => []],
-            'shop_api' => ['enabled' => true, 'prefix' => '/api/v3/shop'],
+            'scopes' => [
+                'orders:read' => ['description' => 'See your orders', 'changes' => 'none', 'personal_data' => true],
+                'orders:write' => ['description' => 'Change your orders'],
+            ],
+            'sign_in' => ['direct' => true, 'device' => false, 'device_scopes' => []],
+            'web' => ['unscoped' => true],
+            'excluded_tasks' => ['Pay by invoice' => 'Only by phone.', 'Close the account' => null],
+            'shop_api' => ['enabled' => true, 'prefix' => '/api/v3/shop', 'read_scope' => 'orders:read', 'write_scope' => 'orders:write'],
             'clients' => ['block' => ['bad.example']],
-            'account_token_ttl' => 0,
+            'refresh_token_ttl' => 0,
         ]])->getParameter('koh_poppy.config');
         self::assertIsArray($config);
         $settings = Settings::fromConfig($config);
@@ -57,16 +70,29 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame('https://shop.example/poppy', $settings->issuer);
         self::assertSame(['shop.example', 'shop.example.at'], $settings->domains);
         self::assertSame([], $settings->deviceScopes);
+        self::assertFalse($settings->deviceSignIn);
+        self::assertSame('See your orders', $settings->scopes[0]->description);
+        self::assertSame(['changes' => 'none', 'personal_data' => true], $settings->scopes[0]->hints());
+        self::assertNull($settings->scopes[1]->hints());
+        self::assertTrue($settings->webUnscoped);
+        self::assertSame(['Pay by invoice' => 'Only by phone.', 'Close the account' => null], $settings->excludedTasks);
+        self::assertSame('orders:write', $settings->writeScope);
         self::assertTrue($settings->shopApi);
         self::assertSame('/api/v3/shop', $settings->shopApiPrefix);
         self::assertSame(['bad.example'], $settings->blockClients);
-        self::assertSame(0, $settings->accountTokenTtl);
+        self::assertSame(0, $settings->refreshTokenTtl);
     }
 
-    public function testRefusesAnOverlongSessionToken(): void
+    public function testRefusesAnOverlongAccessToken(): void
     {
         $this->expectException(InvalidConfigurationException::class);
-        $this->load(['koh_poppy' => ['session_token_ttl' => 86401]]);
+        $this->load(['koh_poppy' => ['access_token_ttl' => 86401]]);
+    }
+
+    public function testAScopeNeedsADescription(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->load(['koh_poppy' => ['scopes' => ['orders:read' => ['changes' => 'none']]]]);
     }
 
     public function testRegistersTheServicesTheApplicationReferences(): void
