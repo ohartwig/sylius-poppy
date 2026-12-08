@@ -2,6 +2,20 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.0.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v1.0.20...v2.0.0) (2026-12-08)
+
+### :boom: BREAKING CHANGES
+
+* requires koh/poppy ^2.0. Configuration keys changed: sign_in.direct/device are switches with sign_in.device_scopes, browser_session moved under web, session_token_ttl and account_token_ttl became access_token_ttl and refresh_token_ttl. Add tasks and browser-session/authorize to the endpoint firewall pattern.
+
+### :sparkles: Features
+
+* serve Personal Agent Protocol 1.0 ([a389bd6](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/a389bd664f386f55630c4c2fa34cd10b7d084ea8))
+
+### :repeat: Chores
+
+* **deps:** update lefthook hook images ([8b5a48b](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/8b5a48b7f2f6b33d2e3685a7d1f9216d5865f210))
+
 ## [1.0.20](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v1.0.19...v1.0.20) (2026-12-05)
 
 ### :repeat: Chores
