@@ -9,6 +9,7 @@ namespace Koh\SyliusPoppy\Tests;
 
 use Koh\SyliusAgentContracts\Http\AgentJsonResponder;
 use Koh\SyliusPoppy\Controller\DiscoveryController;
+use Koh\Poppy\Discovery\Scope;
 use Koh\SyliusPoppy\Poppy\Settings;
 use Koh\SyliusPoppy\Tests\Support\ShopKit;
 use PHPUnit\Framework\TestCase;
@@ -22,22 +23,38 @@ final class DiscoveryTest extends TestCase
     {
         $document = $this->document(new Settings(shopApi: true));
 
-        self::assertSame('0.2', $document['protocol_version']);
+        self::assertSame('1.0', $document['protocol_version']);
         self::assertSame(['name' => 'Example Shop', 'domain' => 'shop.example'], $document['organization']);
-        self::assertSame([
-            'issuer' => 'https://shop.example/poppy',
-            'direct' => ['scopes' => ['poppy:read', 'poppy:write']],
-            'device' => ['scopes' => ['poppy:read']],
-        ], $document['auth']);
+        $auth = $document['auth'];
+        self::assertIsArray($auth);
+        self::assertSame('https://shop.example/poppy', $auth['issuer']);
+        self::assertSame(['account:read', 'account:write', 'poppy:browser-sign-in'], array_keys((array) $auth['scopes']));
+        self::assertSame(['changes' => 'irreversible', 'personal_data' => true], ((array) $auth['scope_hints'])['account:write'] ?? null);
+        self::assertArrayNotHasKey('direct', $auth);
         self::assertSame(['browser_session_endpoint' => 'https://shop.example/poppy/browser-session'], $document['web']);
-        self::assertSame(['endpoint' => 'https://shop.example/poppy/feedback'], $document['feedback']);
+        self::assertSame(['endpoint' => 'https://shop.example/poppy/tasks'], $document['tasks']);
+        self::assertArrayNotHasKey('feedback', $document, 'feedback.endpoint is in the tasks response since 0.4');
         self::assertSame([['type' => 'openapi', 'url' => 'https://shop.example/api/v2/docs.jsonopenapi', 'description' => 'Catalogue, cart, checkout, orders and addresses (Sylius Shop API)']], $document['apis']);
+    }
+
+    public function testTheShopDefinesItsOwnScopes(): void
+    {
+        $document = $this->document(new Settings(scopes: [new Scope('orders', 'Your orders', Scope::CHANGES_NONE, true)], deviceScopes: ['orders'], browserSession: false));
+
+        self::assertSame(['orders' => 'Your orders'], ((array) $document['auth'])['scopes'] ?? null);
+    }
+
+    public function testWebDisabledAndUnscoped(): void
+    {
+        self::assertSame(['disabled' => true], $this->document(new Settings(shopApi: true, webDisabled: true))['web']);
+        self::assertSame(['browser_session_endpoint' => 'https://shop.example/poppy/browser-session', 'unscoped' => true], $this->document(new Settings(webUnscoped: true))['web']);
+        self::assertSame(['browser_session_endpoint' => 'https://shop.example/poppy/browser-session'], $this->document(new Settings(webDisabled: true))['web'], 'web.disabled needs an API to point to');
     }
 
     public function testWithoutTheServerTheWebsiteAloneIsDeclared(): void
     {
         self::assertSame(
-            ['protocol_version' => '0.2', 'organization' => ['name' => 'Example Shop', 'domain' => 'shop.example'], 'web' => []],
+            ['protocol_version' => '1.0', 'organization' => ['name' => 'Example Shop', 'domain' => 'shop.example'], 'web' => []],
             $this->document(new Settings(server: false)),
         );
     }
@@ -60,11 +77,13 @@ final class DiscoveryTest extends TestCase
 
     public function testNoSignInTypesMeansSignedOutSessionsOnly(): void
     {
-        $document = $this->document(new Settings(directScopes: [], deviceScopes: [], browserSession: false, feedback: false));
+        $document = $this->document(new Settings(directSignIn: false, deviceSignIn: false, browserSession: false, feedback: false));
 
-        self::assertSame(['issuer' => 'https://shop.example/poppy'], $document['auth']);
+        $auth = (array) $document['auth'];
+        self::assertTrue($auth['disabled'] ?? null);
+        self::assertSame(['account:read', 'account:write'], array_keys((array) $auth['scopes']), 'no browser scope without browser join');
         self::assertSame([], $document['web']);
-        self::assertArrayNotHasKey('feedback', $document);
+        self::assertArrayNotHasKey('tasks', $document);
     }
 
     public function testTheIssuerMetadataIsServedAtItsRfc8414Path(): void
@@ -75,12 +94,24 @@ final class DiscoveryTest extends TestCase
         $response = $controller->metadata(new Request(), 'poppy');
         $metadata = ShopKit::json($response);
         self::assertSame('https://shop.example/poppy', $metadata['issuer']);
-        self::assertSame(['shop.example'], $metadata['poppy_domains']);
+        self::assertSame(['https://shop.example'], $metadata['protected_resources']);
+        self::assertArrayNotHasKey('poppy_domains', $metadata);
         self::assertSame('https://shop.example/poppy/token', $metadata['token_endpoint']);
         self::assertSame(300, $response->getMaxAge());
 
         $this->expectException(NotFoundHttpException::class);
         $controller->metadata(new Request(), 'other');
+    }
+
+    public function testTheProtectedResourceMetadataNamesTheIssuer(): void
+    {
+        $kit = new ShopKit($this->channel());
+        $response = (new DiscoveryController($kit->companies, new AgentJsonResponder()))->resource(new Request());
+
+        self::assertSame(['resource' => 'https://shop.example', 'authorization_servers' => ['https://shop.example/poppy'], 'scopes_supported' => ['account:read', 'account:write', 'poppy:browser-sign-in']], ShopKit::json($response));
+
+        $this->expectException(NotFoundHttpException::class);
+        (new DiscoveryController((new ShopKit($this->channel(), new Settings(server: false)))->companies, new AgentJsonResponder()))->resource(new Request());
     }
 
     public function testDisabledAnswers404(): void

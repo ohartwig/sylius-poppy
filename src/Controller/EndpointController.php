@@ -15,8 +15,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * The machine-facing endpoints: token, revocation, device authorization and
- * feedback. They answer JSON to Personal Agents, keep no session and set no
+ * The machine-facing endpoints: token, revocation, device authorization,
+ * tasks, feedback and the authorization step of browser join. They answer JSON to Personal Agents, keep no session and set no
  * cookie, which is why their paths sit in a firewall without security (see
  * the README).
  */
@@ -43,10 +43,33 @@ final readonly class EndpointController
         return $this->bridge->response($this->server()->deviceAuthorizationEndpoint()->handle($this->bridge->request($request)));
     }
 
+    public function tasks(Request $request): Response
+    {
+        $company = $this->companies->settings()->enabled ? $this->companies->resolve() : null;
+        if (null === $company?->server || null === $company->taskCoverage) {
+            throw new NotFoundHttpException();
+        }
+
+        return $this->bridge->response($company->server->tasksEndpoint($company->taskCoverage)->handle($this->bridge->request($request)));
+    }
+
+    /** `POST {browser_session_endpoint}/authorize` (Poppy 1.0, section 6, step 2). */
+    public function authorizeBrowser(Request $request): Response
+    {
+        $company = $this->companies->settings()->enabled ? $this->companies->resolve() : null;
+        if (null === $company?->server || null === $company->browserSessionEndpoint) {
+            throw new NotFoundHttpException();
+        }
+
+        return $this->bridge->response(
+            $company->server->browserSessions($company->browserSessionEndpoint)->authorize($this->bridge->request($request)),
+        );
+    }
+
     public function feedback(Request $request): Response
     {
-        $company = $this->companies->resolve();
-        if (null === $company->server || null === $company->feedbackEndpoint) {
+        $company = $this->companies->settings()->enabled ? $this->companies->resolve() : null;
+        if (null === $company?->server || null === $company->feedbackEndpoint) {
             throw new NotFoundHttpException();
         }
 

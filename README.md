@@ -5,13 +5,14 @@ SPDX-License-Identifier: MIT
 
 # koh/sylius-poppy
 
-The [Personal Agent Protocol](https://personalagentprotocol.org/docs/0.2/spec)
-(Poppy, draft 0.2) for a Sylius shop. A customer's own AI agent finds the shop
-through `/.well-known/poppy.json`, starts a Session, browses and uses the Shop
-API in it, and — when a task needs the customer's account — asks the customer
-to sign in and approve on the shop's own page.
+The [Personal Agent Protocol](https://personalagentprotocol.org/docs/1.0/spec)
+(Poppy 1.0) for a Sylius shop. A customer's own AI agent finds the shop
+through `/.well-known/poppy.json`, identifies itself and a pseudonymous
+customer on every request with a Session JWT, browses and uses the Shop API in
+that Session, and — when a task needs the customer's account — asks the
+customer to sign in and approve on the shop's own page.
 
-Built on [koh/poppy](https://github.com/ohartwig/poppy), which does the
+Built on [koh/poppy](https://github.com/ohartwig/poppy) 2, which does the
 protocol; this bundle provides the Sylius side: routes, the customer pages,
 the security integration, storage in the shop database, and an admin list of
 agent feedback. Part of
@@ -19,30 +20,36 @@ agent feedback. Part of
 
 ## What a shop gets
 
-| Poppy 0.2 | Here |
+| Poppy 1.0 | Here |
 |---|---|
-| Discovery (3) | `/.well-known/poppy.json`, issuer metadata at `/.well-known/oauth-authorization-server/poppy` with `poppy_domains` |
-| Sessions (4.2) | `POST /poppy/token`, signed-out Sessions for any Personal Agent |
-| Direct Sign-In (4.5) | `/poppy/authorize` — the shop's login, then a consent page |
-| Device Sign-In (4.6) | `/poppy/device` — the customer enters the agent's code |
-| Sign-out (4.9) | `POST /poppy/revoke`, and *Connected agents* in the customer account |
-| Web browsing (5) | `POST /poppy/browser-session`; the agent's browser is signed in and out with its Session |
-| APIs (6) | DPoP Session Tokens on the Shop API (`/api/v2/shop`), opt-in |
-| Feedback (8) | `POST /poppy/feedback`, listed in the admin under *Agent feedback* |
+| Discovery (3) | `/.well-known/poppy.json` with the shop's own scopes and hints, `/.well-known/oauth-protected-resource` naming the issuer, issuer metadata at `/.well-known/oauth-authorization-server/poppy` |
+| OAuth (4) | `POST /poppy/token` and `/poppy/revoke`; Direct Sign-In at `/poppy/authorize` (the shop's login, then a consent page that lists every requested scope); Device Sign-In at `/poppy/device` |
+| Sessions (5) | the `Poppy-Session` header verified on the Shop API, browser join, tasks and feedback; *Connected agents* in the customer account signs an agent out |
+| Web browsing (6) | `GET`/`POST /poppy/browser-session` and `POST /poppy/browser-session/authorize`: the agent's browser joins its Session with a one-time code |
+| APIs (7) | the Shop API (`/api/v2/shop`), opt-in |
+| Task coverage (9) | `GET /poppy/tasks` with excluded tasks and `POST /poppy/feedback`, listed in the admin under *Agent feedback* |
 
-Mediated Sign-In (the agent sends the customer's password) and conversations
-with a Company Agent are not offered, and therefore not declared.
+Mediated Sign-In (the agent sends the customer's password), conversations
+with a Company Agent and Pushed Authorization Requests are not offered, and
+therefore not declared.
 
 **Each channel is its own Company by default**: issuer
-`https://{channel hostname}/poppy`, `poppy_domains` that one host. Channels
-that share one customer base can be one Company — set `issuer` and `domains`.
+`https://{channel hostname}/poppy`, `protected_resources` that one host.
+Channels that share one customer base can be one Company — set `issuer` and
+`domains`.
 
 **What a Personal Agent can do, and as whom.** Signed out, it is a guest: it
 browses, fills a guest cart and checks out like any visitor. Signed in, it is
-the customer, within what the customer approved: `poppy:read` to see orders,
-addresses and account data, `poppy:write` to order and change things. The
-customer sees every connected agent in their account and can disconnect it;
-its access ends on the next request.
+the customer, within what the customer approved. The scopes are the shop's
+own: by default `account:read` to see orders, addresses and account data and
+`account:write` to order and change things; configure others under `scopes`
+and name the ones the Shop API and the website check under
+`shop_api.read_scope` and `write_scope`. `poppy:browser-sign-in` is added
+when browser join and sign-in are on: the website applies the same read and
+write scopes, so it adds nothing beyond them — unless `web.unscoped` says the
+website gives the account's full access. The customer sees every connected
+agent in their account and can disconnect it; its access ends on the next
+request, on the website too.
 
 ## Install
 
@@ -76,14 +83,15 @@ Personal Agents at all (the other two).
 security:
     firewalls:
         koh_poppy_endpoints:
-            pattern: '^/poppy/(token|revoke|device_authorization|feedback|browser-session)$'
+            pattern: '^/poppy/(token|revoke|device_authorization|tasks|feedback|browser-session(/authorize)?)$'
             security: false
 ```
 
 `/.well-known/poppy.json` is already covered by the agent-ready firewall
 (`^/(\.well-known/(?!oauth)…`). The issuer metadata under
-`/.well-known/oauth-authorization-server/poppy` is public through
-`access_control` like the MCP OAuth metadata.
+`/.well-known/oauth-authorization-server/poppy` and
+`/.well-known/oauth-protected-resource` are public through `access_control`
+like the MCP OAuth metadata.
 
 **2. The agent's browser, on the shop firewall:**
 
@@ -94,7 +102,7 @@ security:
                 - Koh\SyliusPoppy\Security\BrowserSessionAuthenticator
 ```
 
-**3. Session Tokens on the Shop API**, if `shop_api.enabled` is on:
+**3. Poppy requests on the Shop API**, if `shop_api.enabled` is on:
 
 ```yaml
         api_shop:
@@ -103,12 +111,12 @@ security:
                 - Koh\SyliusPoppy\Security\ShopApiAuthenticator
 ```
 
-The JWT login keeps the `Bearer` scheme; this authenticator only looks at
-`DPoP`.
+This authenticator only looks at requests with a `Poppy-Session` header; the
+JWT login keeps working for everything else.
 
 ## Purge
 
-Expired Sessions, tokens and one-time ids are removed by
+Expired Sessions, tokens, browser-join codes and one-time ids are removed by
 
 ```bash
 bin/console koh:poppy:purge
@@ -126,19 +134,27 @@ koh_poppy:
     server: true              # false: declare the website alone (web: {})
     organization_name: ~      # default: the channel name
     issuer: ~                 # default: https://{channel hostname}/poppy, one per channel
-    domains: []               # with a fixed issuer: every domain that names it
+    domains: []               # with a fixed issuer: every domain that selects it
+    scopes: {}                # empty: account:read and account:write, see below
     sign_in:
-        direct: ['poppy:read', 'poppy:write']   # [] turns Direct Sign-In off
-        device: ['poppy:read']                  # [] turns Device Sign-In off
-    browser_session: true
+        direct: true
+        device: true
+        device_scopes: ['account:read']   # what the cross-device flow may grant
+    web:
+        browser_session: true
+        disabled: false       # ask agents to use the Shop API instead (needs shop_api)
+        unscoped: false       # the website gives a joined browser full account access
     feedback: true
+    excluded_tasks: {}        # 'Pay by invoice': 'Only by phone, +49 …'
     shop_api:
         enabled: false
         prefix: /api/v2/shop
         openapi_path: /api/v2/docs.jsonopenapi
-    session_token_ttl: 3600
-    session_lifetime: 2592000
-    account_token_ttl: 7776000  # 0: until the customer disconnects
+        read_scope: account:read
+        write_scope: account:write
+    access_token_ttl: 3600
+    session_lifetime: 86400
+    refresh_token_ttl: 7776000  # 0: until the customer disconnects
     clients:
         allow: []             # non-empty: only these agents (client_id URL or host)
         block: []
@@ -152,8 +168,31 @@ koh_poppy:
     table_prefix: koh_poppy_
 ```
 
-Never change an issuer that agents already use: their User IDs and Account
-Tokens are bound to it.
+The shop's own scopes, each with a description a customer and a model
+understand and, optionally, hints (both or neither):
+
+```yaml
+koh_poppy:
+    scopes:
+        'orders:read': { description: 'See your orders. Needed to track one', changes: none, personal_data: true }
+        'orders:write': { description: 'Change and cancel orders', changes: irreversible, personal_data: true }
+    sign_in: { device_scopes: ['orders:read'] }
+    shop_api: { read_scope: 'orders:read', write_scope: 'orders:write' }
+```
+
+Never change an issuer that agents already use: their User IDs and refresh
+tokens are bound to it.
+
+## Upgrading from 1.x (Poppy 0.2)
+
+Run `bin/console doctrine:migrations:migrate`: the migration adds the
+access-token and browser-join tables and the new Session columns, and drops
+nothing. Rename `session_token_ttl` to `access_token_ttl` and
+`account_token_ttl` to `refresh_token_ttl`, move `browser_session` under
+`web`, replace the scope lists under `sign_in` with `direct`/`device`
+switches, and add `tasks` and `browser-session/authorize` to the endpoint
+firewall pattern. Agents that spoke 0.2 have to move to 1.0; refresh tokens
+they hold keep working.
 
 ## Templates and translations
 
@@ -182,9 +221,13 @@ theme. Translations ship in German and English under `koh_poppy.*`.
   agent says it is and cannot be on a list, so such a setup gives this fetch
   a proxy port of its own. A value that is not an `http://` or `https://` URL
   is refused.
-- The browser cookie carries the Session id with an HMAC under the kernel
-  secret, is `Secure`, `HttpOnly`, `SameSite=Lax`, and expires with the
-  Session.
+- Browser join takes a one-time code that only the browser that loaded the
+  page can submit (a `__Host-` cookie, `SameSite=Strict`) and only the agent
+  can authorize, with its Session header; the access token never reaches the
+  browser. The shop's own cookie, `__Host-koh_poppy_browser`, carries the join
+  id with an HMAC under the kernel secret, is `Secure`, `HttpOnly`,
+  `SameSite=Lax`, and expires with the Session. A signed-out join leaves the
+  browser's own login alone.
 
 ## Licence
 

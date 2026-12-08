@@ -10,7 +10,7 @@ namespace Koh\SyliusPoppy\Security;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 
 /**
- * A valid signed-out Session Token: nobody to authenticate, nothing to refuse.
+ * A verified signed-out request: nobody to authenticate, nothing to refuse.
  * The failure handler lets the request continue as a guest.
  */
 final class SignedOutSession extends AuthenticationException

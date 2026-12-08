@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Device Sign-In (Poppy 0.2, 4.6): the customer types the code their Personal
+ * Device Sign-In (Poppy 1.0, 4.3): the customer types the code their Personal
  * Agent shows, or arrives with it in the link, signs in, and decides.
  *
  * Opening the link approves nothing (4.6): the code only selects the request,
@@ -36,7 +36,7 @@ final readonly class DeviceController
     {
         $company = $this->companies->resolve();
         $verification = $company->server?->deviceVerification() ?? throw new NotFoundHttpException();
-        if (!$company->server->configuration->hasDeviceSignIn()) {
+        if (!$company->server->configuration->deviceSignIn) {
             throw new NotFoundHttpException();
         }
 
@@ -82,6 +82,7 @@ final readonly class DeviceController
         return $this->pages->render('@KohSyliusPoppy/shop/device_consent.html.twig', $view + [
             'agent' => $agent,
             'scopes' => $authorization->requestedScopes,
+            'descriptions' => $company->descriptions($authorization->requestedScopes),
             'customer' => $customer,
         ]);
     }
