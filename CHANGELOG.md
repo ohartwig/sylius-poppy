@@ -2,6 +2,21 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.1.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v2.0.0...v2.1.0) (2026-12-20)
+
+### :sparkles: Features
+
+* describe locale roots at their RFC 9728 path-inserted metadata URL ([312148b](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/312148b16d60529ecbd2964bcd10de18732d8c4c))
+
+### :repeat: Continuous Integrations
+
+* GitHub token for the mirror from OpenBao ([eb8217f](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/eb8217fdaffe33c199fede685614710693da0d27))
+
+### :repeat: Chores
+
+* **deps:** update lefthook hook images ([52ae1df](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/52ae1dff45de6c25cd647456962e8933688ad63b))
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.77-8.5 ([08b313f](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/08b313f904072062087962d92120c8784af99e73))
+
 ## [2.0.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v1.0.20...v2.0.0) (2026-12-08)
 
 ### :boom: BREAKING CHANGES
