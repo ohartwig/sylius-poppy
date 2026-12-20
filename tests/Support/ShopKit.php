@@ -46,7 +46,10 @@ final class ShopKit
 
     public readonly CompanyResolver $companies;
 
-    public function __construct(ChannelInterface $channel, Settings $settings = new Settings(shopApi: true), string $baseUrl = self::BASE)
+    public readonly AgentContextFactoryInterface $contexts;
+
+    /** @param list<string> $localeCodes the channel's locales */
+    public function __construct(ChannelInterface $channel, Settings $settings = new Settings(shopApi: true), string $baseUrl = self::BASE, array $localeCodes = [])
     {
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $schema = new Schema();
@@ -60,7 +63,7 @@ final class ShopKit
         $this->storage = new DbalStorage($this->connection);
         $this->feedback = new DbalFeedbackSink($this->connection);
 
-        $contexts = new class(new AgentContext($channel, $baseUrl, 'de_DE')) implements AgentContextFactoryInterface {
+        $this->contexts = $contexts = new class(new AgentContext($channel, $baseUrl, 'de_DE', $localeCodes)) implements AgentContextFactoryInterface {
             public function __construct(private readonly AgentContext $context)
             {
             }

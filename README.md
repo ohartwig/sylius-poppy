@@ -22,7 +22,7 @@ agent feedback. Part of
 
 | Poppy 1.0 | Here |
 |---|---|
-| Discovery (3) | `/.well-known/poppy.json` with the shop's own scopes and hints, `/.well-known/oauth-protected-resource` naming the issuer, issuer metadata at `/.well-known/oauth-authorization-server/poppy` |
+| Discovery (3) | `/.well-known/poppy.json` with the shop's own scopes and hints, `/.well-known/oauth-protected-resource` naming the issuer (and the same for each locale root at its RFC 9728 path, e.g. `/.well-known/oauth-protected-resource/de_DE/`), issuer metadata at `/.well-known/oauth-authorization-server/poppy` |
 | OAuth (4) | `POST /poppy/token` and `/poppy/revoke`; Direct Sign-In at `/poppy/authorize` (the shop's login, then a consent page that lists every requested scope); Device Sign-In at `/poppy/device` |
 | Sessions (5) | the `Poppy-Session` header verified on the Shop API, browser join, tasks and feedback; *Connected agents* in the customer account signs an agent out |
 | Web browsing (6) | `GET`/`POST /poppy/browser-session` and `POST /poppy/browser-session/authorize`: the agent's browser joins its Session with a one-time code |
@@ -70,6 +70,19 @@ Koh\SyliusPoppy\KohSyliusPoppyBundle::class => ['all' => true],
 koh_poppy:
     resource: '@KohSyliusPoppyBundle/config/routes.php'
 ```
+
+With koh/sylius-mcp-oauth installed, import these routes **before** its
+routes. Its `/.well-known/oauth-protected-resource/{resource}` route matches
+any suffix and answers 404 for all but its own (`/_mcp`), so behind it the
+locale roots would never reach this bundle. The other way round nothing is
+lost: the locale-root route has a condition that admits only the channel's
+locales, so `/_mcp` and every other suffix fall through to the MCP route.
+
+A shop whose home page redirects to `/{locale}/` needs this: a client that
+checks the page for protected resource metadata inserts the page's path
+after the well-known prefix (RFC 9728 §3.1) and does not fall back to the
+bare document. The locale-root document carries the page URL as `resource`
+(§3.3) and otherwise the domain's metadata.
 
 ## Security configuration — installing is not enough
 
