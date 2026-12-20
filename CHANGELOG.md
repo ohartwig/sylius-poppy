@@ -2,6 +2,12 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.1.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v2.1.0...v2.1.1) (2026-12-20)
+
+### :bug: Fixes
+
+* **deps:** update dependency twig/twig to ^3.32.0 ([8a7c948](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/8a7c94815093773de5259d3b8297e992933fec9a))
+
 ## [2.1.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v2.0.0...v2.1.0) (2026-12-20)
 
 ### :sparkles: Features
