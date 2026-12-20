@@ -11,7 +11,9 @@ use Koh\SyliusAgentContracts\Http\AgentJsonResponder;
 use Koh\SyliusPoppy\Controller\DiscoveryController;
 use Koh\Poppy\Discovery\Scope;
 use Koh\SyliusPoppy\Poppy\Settings;
+use Koh\SyliusPoppy\Routing\PageResourceCondition;
 use Koh\SyliusPoppy\Tests\Support\ShopKit;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Sylius\Component\Core\Model\ChannelInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -89,7 +91,7 @@ final class DiscoveryTest extends TestCase
     public function testTheIssuerMetadataIsServedAtItsRfc8414Path(): void
     {
         $kit = new ShopKit($this->channel());
-        $controller = new DiscoveryController($kit->companies, new AgentJsonResponder());
+        $controller = self::controller($kit);
 
         $response = $controller->metadata(new Request(), 'poppy');
         $metadata = ShopKit::json($response);
@@ -106,17 +108,72 @@ final class DiscoveryTest extends TestCase
     public function testTheProtectedResourceMetadataNamesTheIssuer(): void
     {
         $kit = new ShopKit($this->channel());
-        $response = (new DiscoveryController($kit->companies, new AgentJsonResponder()))->resource(new Request());
+        $response = self::controller($kit)->resource(new Request());
 
-        self::assertSame(['resource' => 'https://shop.example', 'authorization_servers' => ['https://shop.example/poppy'], 'scopes_supported' => ['account:read', 'account:write', 'poppy:browser-sign-in']], ShopKit::json($response));
+        self::assertSame(['resource' => 'https://shop.example', 'authorization_servers' => ['https://shop.example/poppy'], 'scopes_supported' => ['account:read', 'account:write', 'poppy:browser-sign-in'], 'bearer_methods_supported' => ['header']], ShopKit::json($response));
 
         $this->expectException(NotFoundHttpException::class);
-        (new DiscoveryController((new ShopKit($this->channel(), new Settings(server: false)))->companies, new AgentJsonResponder()))->resource(new Request());
+        self::controller(new ShopKit($this->channel(), new Settings(server: false)))->resource(new Request());
+    }
+
+    public function testALocaleRootIsDescribedAtItsPathInsertedUrl(): void
+    {
+        $kit = new ShopKit($this->channel(), localeCodes: ['de_DE', 'en_US']);
+        $controller = self::controller($kit);
+
+        $response = $controller->pageResource(new Request(), 'de_DE/');
+        self::assertSame(
+            ['resource' => 'https://shop.example/de_DE/', 'authorization_servers' => ['https://shop.example/poppy'], 'scopes_supported' => ['account:read', 'account:write', 'poppy:browser-sign-in'], 'bearer_methods_supported' => ['header']],
+            ShopKit::json($response),
+            'RFC 9728 §3.3: resource is the URL the metadata URL was built from, trailing slash included',
+        );
+        self::assertSame(300, $response->getMaxAge());
+        self::assertSame('https://shop.example/en_US', ShopKit::json($controller->pageResource(new Request(), 'en_US'))['resource']);
+        self::assertSame('https://shop.example', ShopKit::json($controller->resource(new Request()))['resource'], 'the domain document keeps the bare origin (Poppy 1.0 3.2)');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function pathsThatAreNotLocaleRoots(): iterable
+    {
+        yield 'the MCP resource' => ['_mcp'];
+        yield 'a locale the channel does not have' => ['fr_FR/'];
+        yield 'a page below the locale root' => ['de_DE/products'];
+        yield 'a word shaped like a locale' => ['mcp'];
+        yield 'empty' => [''];
+    }
+
+    #[DataProvider('pathsThatAreNotLocaleRoots')]
+    public function testOnlyTheChannelsLocaleRootsAreDescribed(string $page): void
+    {
+        $kit = new ShopKit($this->channel(), localeCodes: ['de_DE', 'en_US']);
+        self::assertFalse((new PageResourceCondition($kit->contexts, $kit->companies->settings()))->serves($page));
+
+        $this->expectException(NotFoundHttpException::class);
+        self::controller($kit)->pageResource(new Request(), $page);
+    }
+
+    public function testWithoutTheChannelsLocaleListTheCurrentLocaleCounts(): void
+    {
+        $kit = new ShopKit($this->channel());
+
+        self::assertSame('https://shop.example/de_DE/', ShopKit::json(self::controller($kit)->pageResource(new Request(), 'de_DE/'))['resource']);
+    }
+
+    public function testWithoutAnIssuerNoPageIsDescribed(): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+        self::controller(new ShopKit($this->channel(), new Settings(server: false), localeCodes: ['de_DE']))->pageResource(new Request(), 'de_DE/');
+    }
+
+    public function testDisabledDescribesNoPage(): void
+    {
+        $kit = new ShopKit($this->channel(), new Settings(enabled: false), localeCodes: ['de_DE']);
+        self::assertFalse((new PageResourceCondition($kit->contexts, $kit->companies->settings()))->serves('de_DE/'));
     }
 
     public function testDisabledAnswers404(): void
     {
-        $controller = new DiscoveryController((new ShopKit($this->channel(), new Settings(enabled: false)))->companies, new AgentJsonResponder());
+        $controller = self::controller(new ShopKit($this->channel(), new Settings(enabled: false)));
 
         $this->expectException(NotFoundHttpException::class);
         $controller->poppy(new Request());
@@ -125,9 +182,14 @@ final class DiscoveryTest extends TestCase
     /** @return array<string, mixed> */
     private function document(Settings $settings, string $baseUrl = ShopKit::BASE): array
     {
-        $controller = new DiscoveryController((new ShopKit($this->channel(), $settings, $baseUrl))->companies, new AgentJsonResponder());
+        $controller = self::controller(new ShopKit($this->channel(), $settings, $baseUrl));
 
         return ShopKit::json($controller->poppy(new Request()));
+    }
+
+    private static function controller(ShopKit $kit): DiscoveryController
+    {
+        return new DiscoveryController($kit->companies, new AgentJsonResponder(), new PageResourceCondition($kit->contexts, $kit->companies->settings()));
     }
 
     private function channel(): ChannelInterface

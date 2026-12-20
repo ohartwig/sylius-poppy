@@ -37,6 +37,7 @@ use Koh\SyliusPoppy\Http\PsrBridge;
 use Koh\SyliusPoppy\Menu\MenuListener;
 use Koh\SyliusPoppy\Poppy\CompanyResolver;
 use Koh\SyliusPoppy\Poppy\Settings;
+use Koh\SyliusPoppy\Routing\PageResourceCondition;
 use Koh\SyliusPoppy\Security\BrowserScopeListener;
 use Koh\SyliusPoppy\Security\BrowserSessionAuthenticator;
 use Koh\SyliusPoppy\Security\ShopApiAuthenticator;
@@ -135,8 +136,12 @@ return static function (ContainerConfigurator $container): void {
             'shop',
         ]);
 
+    $services->set(PageResourceCondition::class)
+        ->args([service(AgentContextFactoryInterface::class), service(Settings::class)])
+        ->tag('routing.condition_service', ['alias' => PageResourceCondition::ALIAS]);
+
     $services->set(DiscoveryController::class)
-        ->args([service(CompanyResolver::class), service(AgentJsonResponder::class)])
+        ->args([service(CompanyResolver::class), service(AgentJsonResponder::class), service(PageResourceCondition::class)])
         ->public()->tag('controller.service_arguments');
 
     $services->set(EndpointController::class)

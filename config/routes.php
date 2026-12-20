@@ -12,6 +12,7 @@ use Koh\SyliusPoppy\Controller\ConnectionsController;
 use Koh\SyliusPoppy\Controller\DeviceController;
 use Koh\SyliusPoppy\Controller\DiscoveryController;
 use Koh\SyliusPoppy\Controller\EndpointController;
+use Koh\SyliusPoppy\Routing\PageResourceCondition;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
@@ -35,6 +36,18 @@ return static function (RoutingConfigurator $routes): void {
 
     $routes->add('koh_poppy_resource_metadata', '/.well-known/oauth-protected-resource')
         ->controller([DiscoveryController::class, 'resource'])
+        ->methods(['GET', 'HEAD']);
+
+    // RFC 9728 §3.1: /de_DE/ is described at
+    // /.well-known/oauth-protected-resource/de_DE/. The condition admits only
+    // the channel's locale roots, so every other suffix (koh/sylius-mcp-oauth's
+    // /_mcp among them) falls through to the route behind this one. Import
+    // these routes before koh/sylius-mcp-oauth's: its suffix route matches any
+    // path and answers 404 for all but its own (see the README).
+    $routes->add('koh_poppy_page_resource_metadata', '/.well-known/oauth-protected-resource/{page}')
+        ->controller([DiscoveryController::class, 'pageResource'])
+        ->requirements(['page' => PageResourceCondition::REQUIREMENT])
+        ->condition(sprintf("service('%s').serves(params['page'])", PageResourceCondition::ALIAS))
         ->methods(['GET', 'HEAD']);
 
     $routes->add('koh_poppy_metadata', '/.well-known/oauth-authorization-server/{issuerPath}')
