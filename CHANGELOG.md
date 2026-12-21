@@ -2,6 +2,17 @@
 
 All notable changes are recorded here by the release tooling.
 
+## [2.1.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v2.1.1...v2.1.2) (2026-12-21)
+
+### :bug: Fixes
+
+* **deps:** update dependency twig/twig to ^3.32.1 [security] ([360c63e](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/360c63ed0ecc536344eddd8c0bbaf0600388f4a8))
+
+### :repeat: Chores
+
+* **deps:** update lefthook hook images ([98b71aa](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/98b71aa0eb2b2762f292cc8a5a8abfdfacb2e261))
+* **deps:** update dependency registry.ole-hartwig.eu/devops/images/franken-php/ci to v3.4.143-8.5 ([78e23c9](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/commit/78e23c98625be97ced08753e6a654c483f5ccb46))
+
 ## [2.1.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-poppy/compare/v2.1.0...v2.1.1) (2026-12-20)
 
 ### :bug: Fixes
